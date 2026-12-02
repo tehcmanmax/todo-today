@@ -8,7 +8,6 @@ commands=(
     'rm:remove a task'
     'history:show tasks from earlier days'
     'search:search all tasks'
-    'sync:exchange tasks with other devices'
     'ui:open the interactive view'
     'help:show usage'
 )
@@ -19,6 +18,4 @@ elif [[ ${words[CURRENT-1]} == --priority ]]; then
     compadd high med low
 elif [[ ${words[2]} == (add|list) ]]; then
     compadd -- --priority
-elif [[ ${words[2]} == sync ]]; then
-    _files -/
 fi

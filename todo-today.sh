@@ -1,21 +1,25 @@
 #!/bin/bash
 # todo-today: a daily task manager in Bash with SQLite.
 # Must keep working with Bash 3.2, the version that ships with macOS.
+# Installed as todo-today. tdd is a shortcut for the same program.
 
 set -u
 
 PROG=${0##*/}
 DB=${TODO_TODAY_DB:-$HOME/Library/Application Support/todo-today/tasks.db}
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
 TAB=$'\t'
-
-# Columns that are exchanged between devices. The local id is not one of them.
-SYNC_COLS="uid, day, status, priority, description, version, device"
 BY_PRIORITY="CASE priority WHEN 'high' THEN 1 WHEN 'med' THEN 2 ELSE 3 END"
 
-# Every edit raises the row's version and records which device made it.
-STAMP="version = version + 1,
-       device = (SELECT value FROM meta WHERE key = 'device')"
+TASK_COLUMNS="
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    day         TEXT    NOT NULL,
+    status      TEXT    NOT NULL DEFAULT 'open'
+                        CHECK (status IN ('open', 'done')),
+    priority    TEXT    NOT NULL DEFAULT 'med'
+                        CHECK (priority IN ('high', 'med', 'low')),
+    description TEXT    NOT NULL
+                        CHECK (instr(description, char(10)) = 0)"
 
 # ---------------------------------------------------------------- helpers
 
@@ -33,6 +37,7 @@ usage_error() {
 usage() {
     cat <<EOF
 todo-today: a task list that starts empty every day
+tdd is a shortcut for todo-today.
 
 Usage:
   $PROG                         open the interactive view
@@ -42,7 +47,6 @@ Usage:
   $PROG rm ID
   $PROG history [YYYY-MM-DD]
   $PROG search TEXT
-  $PROG sync [DEST]             DEST is a folder or an rsync host:path
   $PROG ui                      open the interactive view
   $PROG help
 
@@ -111,50 +115,44 @@ sql_quote() {
 }
 
 init_db() {
-    local found
+    local found steps
     command -v sqlite3 >/dev/null || die "sqlite3 is not installed"
     mkdir -p "$(dirname "$DB")" || die "cannot create the folder for $DB"
     found=$(run_sql "PRAGMA user_version;") || die "cannot open database $DB"
-    [ "$found" = "$SCHEMA_VERSION" ] && return
-    [ "$found" = 0 ] || die "$DB was created by a newer version of todo-today"
-
-    run_sql "
-        BEGIN IMMEDIATE;
-        CREATE TABLE IF NOT EXISTS tasks (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            uid         TEXT    NOT NULL UNIQUE
-                                DEFAULT (lower(hex(randomblob(16)))),
-            day         TEXT    NOT NULL,
-            status      TEXT    NOT NULL DEFAULT 'open'
-                                CHECK (status IN ('open', 'done', 'deleted')),
-            priority    TEXT    NOT NULL DEFAULT 'med'
-                                CHECK (priority IN ('high', 'med', 'low')),
-            description TEXT    NOT NULL
-                                CHECK (instr(description, char(10)) = 0),
-            version     INTEGER NOT NULL DEFAULT 1,
-            device      TEXT    NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS meta (
-            key   TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-        );
-        INSERT OR IGNORE INTO meta
-            VALUES ('device', lower(hex(randomblob(8))));
-        PRAGMA user_version = $SCHEMA_VERSION;
-        COMMIT;" || die "cannot set up database $DB"
+    case $found in
+        "$SCHEMA_VERSION") return ;;
+        0)  steps="CREATE TABLE IF NOT EXISTS tasks ($TASK_COLUMNS);" ;;
+        # Version 1.0.0 had extra columns for syncing between devices.
+        # Removed tasks were kept as markers, so they are left out here.
+        1)  steps="
+                ALTER TABLE tasks RENAME TO old_tasks;
+                CREATE TABLE tasks ($TASK_COLUMNS);
+                INSERT INTO tasks (id, day, status, priority, description)
+                    SELECT id, day, status, priority, description
+                    FROM old_tasks WHERE status <> 'deleted';
+                DELETE FROM sqlite_sequence WHERE name = 'tasks';
+                UPDATE sqlite_sequence SET name = 'tasks'
+                    WHERE name = 'old_tasks';
+                DROP TABLE old_tasks;
+                DROP TABLE meta;" ;;
+        *)  die "$DB was created by a newer version of todo-today" ;;
+    esac
+    run_sql "BEGIN IMMEDIATE;
+             $steps
+             PRAGMA user_version = $SCHEMA_VERSION;
+             COMMIT;" || die "cannot set up database $DB"
 }
 
 # select_tasks CONDITION ORDER: prints matching tasks, one per line.
 select_tasks() {
     run_sql "SELECT id, day, status, priority, description FROM tasks
-             WHERE status <> 'deleted' AND ($1) ORDER BY $2;"
+             WHERE $1 ORDER BY $2;"
 }
 
 # Explains why done or rm did not change a row.
 explain_refusal() {
     local row day status
-    row=$(run_sql "SELECT day, status FROM tasks
-                   WHERE id = $1 AND status <> 'deleted';") ||
+    row=$(run_sql "SELECT day, status FROM tasks WHERE id = $1;") ||
         die "cannot read the database"
     [ -n "$row" ] || die "there is no task with ID $1"
     IFS=$TAB read -r day status <<< "$row"
@@ -166,7 +164,7 @@ explain_refusal() {
 # --------------------------------------------------------------- commands
 
 cmd_add() {
-    local priority=med options=1 text device values='' sep=''
+    local priority=med options=1 text values='' sep=''
     local texts
     texts=()
     while [ $# -gt 0 ]; do
@@ -186,7 +184,6 @@ cmd_add() {
     check_priority "$priority"
     [ ${#texts[@]} -gt 0 ] || usage_error "add needs at least one description"
 
-    device="(SELECT value FROM meta WHERE key = 'device')"
     for text in "${texts[@]}"; do
         # Trim spaces and tabs at both ends.
         text=${text#"${text%%[! $TAB]*}"}
@@ -196,10 +193,10 @@ cmd_add() {
             *[[:cntrl:]]*)
                 usage_error "a description must be one line without control characters" ;;
         esac
-        values="$values$sep('$DAY', '$priority', $(sql_quote "$text"), $device)"
+        values="$values$sep('$DAY', '$priority', $(sql_quote "$text"))"
         sep=', '
     done
-    run_sql "INSERT INTO tasks (day, priority, description, device)
+    run_sql "INSERT INTO tasks (day, priority, description)
              VALUES $values;" || die "cannot add the task"
     printf 'Added %d task(s) for %s.\n' "${#texts[@]}" "$DAY"
 }
@@ -235,22 +232,18 @@ cmd_done() {
     local changed
     [ $# -eq 1 ] || usage_error "done needs exactly one ID"
     check_id "$1"
-    changed=$(run_sql "UPDATE tasks SET status = 'done', $STAMP
+    changed=$(run_sql "UPDATE tasks SET status = 'done'
                        WHERE id = $1 AND day = '$DAY' AND status = 'open';
                        SELECT changes();") || die "cannot update task $1"
     [ "$changed" = 1 ] || explain_refusal "$1"
     echo "Task $1 is done."
 }
 
-# The row stays as an empty marker. If it were really deleted, the next sync
-# would copy the task back from another device.
 cmd_rm() {
     local changed
     [ $# -eq 1 ] || usage_error "rm needs exactly one ID"
     check_id "$1"
-    changed=$(run_sql "UPDATE tasks
-                       SET status = 'deleted', description = '', $STAMP
-                       WHERE id = $1 AND day = '$DAY' AND status <> 'deleted';
+    changed=$(run_sql "DELETE FROM tasks WHERE id = $1 AND day = '$DAY';
                        SELECT changes();") || die "cannot remove task $1"
     [ "$changed" = 1 ] || explain_refusal "$1"
     echo "Task $1 removed."
@@ -300,88 +293,24 @@ cmd_search() {
     print_dated "$rows"
 }
 
-# ------------------------------------------------------------------- sync
-
-# Merges one snapshot and prints how many rows changed. The higher version of
-# a row wins. If two devices made the same number of edits, the higher device
-# name wins, so every device picks the same row.
-merge_snapshot() {
-    run_sql "
-        ATTACH $(sql_quote "$1") AS peer;
-        BEGIN IMMEDIATE;
-        INSERT INTO main.tasks ($SYNC_COLS)
-            SELECT $SYNC_COLS FROM peer.tasks WHERE true ORDER BY rowid
-            ON CONFLICT (uid) DO UPDATE SET
-                day = excluded.day,
-                status = excluded.status,
-                priority = excluded.priority,
-                description = excluded.description,
-                version = excluded.version,
-                device = excluded.device
-            WHERE excluded.version > tasks.version
-               OR (excluded.version = tasks.version
-                   AND excluded.device > tasks.device);
-        SELECT changes();
-        COMMIT;"
-}
-
-# The body is in ( ) so it runs in a subshell. Its EXIT trap then removes the
-# temporary folder when the function ends, including when die is called.
-cmd_sync() (
-    [ $# -le 1 ] || usage_error "sync takes at most one destination"
-    command -v rsync >/dev/null || die "rsync is not installed"
-    dest=${1:-}
-    if [ -z "$dest" ]; then
-        dest=$(run_sql "SELECT value FROM meta WHERE key = 'sync_dest';") ||
-            die "cannot read the database"
-        [ -n "$dest" ] ||
-            usage_error "no destination saved yet, run: $PROG sync DEST"
-    fi
-    case $dest in
-        -*) usage_error "invalid destination '$dest'" ;;
-        /*|*:*) ;;
-        *) dest=$PWD/$dest ;;
-    esac
-    dest=${dest%/}
-
-    device=$(run_sql "SELECT value FROM meta WHERE key = 'device';") ||
-        die "cannot read the database"
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/todo-today.XXXXXX") ||
-        die "cannot create a temporary folder"
-    trap 'rm -rf "$tmp"' EXIT
-    mkdir "$tmp/in" || die "cannot create a temporary folder"
-
-    run_sql "ATTACH $(sql_quote "$tmp/$device.db") AS snap;
-             BEGIN;
-             CREATE TABLE snap.tasks AS SELECT $SYNC_COLS FROM main.tasks;
-             PRAGMA snap.user_version = $SCHEMA_VERSION;
-             COMMIT;" || die "cannot create a snapshot"
-
-    # -I copies the file even if its size and time look unchanged. A database
-    # often keeps its size, so rsync could otherwise skip a new snapshot.
-    rsync -tI -- "$tmp/$device.db" "$dest/" || die "cannot send to $dest"
-    rsync -rt --exclude="$device.db" --include='*.db' --exclude='*' \
-        -- "$dest/" "$tmp/in/" || die "cannot receive from $dest"
-
-    total=0
-    for file in "$tmp/in/"*.db; do
-        [ -e "$file" ] || continue
-        name=${file##*/}
-        found=$(sqlite3 -init /dev/null -batch "$file" "PRAGMA user_version;") ||
-            die "cannot read snapshot $name"
-        [ "$found" = "$SCHEMA_VERSION" ] ||
-            die "snapshot $name has an unsupported format"
-        changed=$(merge_snapshot "$file") || die "cannot merge snapshot $name"
-        total=$((total + changed))
-    done
-
-    run_sql "INSERT OR REPLACE INTO meta
-             VALUES ('sync_dest', $(sql_quote "$dest"));" ||
-        die "cannot save the sync destination"
-    echo "Received $total change(s) from $dest."
-)
-
 # --------------------------------------------------------- interactive view
+#
+# The feedback on the proposal suggested curses/ncurses or another TUI library
+# for an attractive, usable interface. ncurses is a C library, and Bash cannot
+# call C functions. ncurses also installs the tput command, which looks up the
+# right escape codes for the current terminal in its terminfo database. This
+# view uses tput, so it gets the terminal handling of ncurses without a new
+# dependency. Tools like dialog or gum would have to be installed separately,
+# and the proposal allows only sqlite3 and standard Unix tools.
+#
+# A curses program gets these from the library. Here the code does them:
+# - ui_start and ui_stop switch to a separate screen and back, so the shell
+#   looks the same after quitting, even after Ctrl-C.
+# - ui_draw builds the whole screen in one string and prints it at once, so it
+#   does not flicker. It reads the window size every time.
+# - cmd_ui reads single keys, including arrow keys, without waiting for Enter.
+# - ui_run calls the normal commands, so the view follows the same rules and
+#   an error is shown as a message instead of closing the view.
 
 ui_start() {
     UI_STTY=$(stty -g) || die "cannot read the terminal settings"
@@ -451,10 +380,10 @@ ui_draw() {
 
     if [ "$VIEW" = today ]; then
         title=" todo-today | $DAY | $OPEN open, $((COUNT - OPEN)) done"
-        keys="a add  d done  x remove  p priority  / search  s sync  Tab history  q quit"
+        keys="a add  d done  x remove  p priority  / search  Tab history  q quit"
     else
         title=" todo-today | history before $DAY | $COUNT task(s)"
-        keys="p priority  / search  s sync  Tab today  q quit"
+        keys="p priority  / search  Tab today  q quit"
     fi
     title="$title | priority: $FILTER"
     [ -z "$SEARCH" ] || title="$title | search: $SEARCH"
@@ -538,20 +467,6 @@ ui_remove() {
     fi
 }
 
-ui_sync() {
-    local dest
-    dest=$(run_sql "SELECT value FROM meta WHERE key = 'sync_dest';" 2>/dev/null)
-    if [ -z "$dest" ]; then
-        ui_ask "Sync with (folder or host:path): "
-        dest=$REPLY
-        [ -n "$dest" ] || return
-    fi
-    MESSAGE="Syncing..."
-    ui_draw
-    # A password prompt would break the screen, so ssh may not ask for one.
-    RSYNC_RSH=${RSYNC_RSH:-ssh -o BatchMode=yes} ui_run cmd_sync "$dest"
-}
-
 cmd_ui() {
     local rest KEY
     [ $# -eq 0 ] || usage_error "ui takes no arguments"
@@ -590,7 +505,6 @@ cmd_ui() {
             /)
                 ui_ask "Search (empty to show all): "
                 SEARCH=$REPLY SELECTED=0 TOP=0 ;;
-            s) ui_sync ;;
             q) break ;;
             a|d|x)
                 if [ "$VIEW" = history ]; then
@@ -624,7 +538,7 @@ main() {
 
     case $command in
         help|-h|--help) usage; return ;;
-        add|list|done|rm|history|search|sync|ui) ;;
+        add|list|done|rm|history|search|ui) ;;
         *) usage_error "unknown command '$command'" ;;
     esac
 

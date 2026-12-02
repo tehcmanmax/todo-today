@@ -21,14 +21,6 @@ run() {
     CODE=$?
 }
 
-# on DEVICE ARGS...: like run, but with that device's own database.
-on() {
-    local TODO_TODAY_DB=$TMP/$1.db
-    export TODO_TODAY_DB
-    shift
-    run "$@"
-}
-
 new_db() {
     export TODO_TODAY_DB="$TMP/$1/tasks.db"
 }
@@ -155,85 +147,32 @@ run list
 sqlite3 "$TODO_TODAY_DB" "PRAGMA user_version = 99;"
 run list;                          expect_code 1 "newer database format"
 
-# ---- sync between devices a, b and c through a shared folder
-SHARED="$TMP/shared folder"
-on a sync;                         expect_code 2 "sync without a destination"
-on a sync -x;                      expect_code 2 "destination with a dash"
-on a add "From A"
-on b add "From B"
-on a sync "$SHARED";               expect_code 0 "first sync creates the folder"
-on b sync "$SHARED/";              expect_text "1 change" "b receives a task"
-on a sync;                         expect_text "1 change" "a reuses the destination"
-on a sync;                         expect_text "0 change" "nothing new"
-on a list;                         expect_text "From B" "a has b's task"
-on b list;                         expect_text "From A" "b has a's task"
-
-# id_of DEVICE TEXT: the local ID, which can differ between devices.
-id_of() {
-    sqlite3 "$TMP/$1.db" "SELECT id FROM tasks WHERE description = '$2';"
-}
-
-# state DEVICE: everything that must be equal after a sync.
-state() {
-    sqlite3 "$TMP/$1.db" "SELECT uid, day, status, priority, description,
-                          version, device FROM tasks ORDER BY uid;"
-}
-
-# An edit straight after a sync has the same file size and often the same
-# second, which rsync would skip without -I.
-on a "done" "$(id_of a 'From A')"
-on a sync
-on b sync;                         expect_text "1 change" "quick edit is sent"
-on b list;                         expect_no_text "From A" "done reaches b"
-
-# A removed task must not come back from the other device.
-on b rm "$(id_of b 'From B')"
-on a sync
-on b sync
-on a sync
-on a list;                         expect_no_text "From B" "removal reaches a"
-on b sync
-on b list;                         expect_no_text "From B" "task does not return"
-
-# Both devices edit the same task while offline, with equal versions.
-on a add "Tie"
-on a sync
-on b sync
-on a "done" "$(id_of a Tie)"
-on b rm "$(id_of b Tie)"
-on a sync; on b sync; on a sync
-expect_equal "$(state a)" "$(state b)" "equal versions end in the same state"
-
-# One device makes more edits than the other, so its version wins.
-on a add "More edits"
-on a sync
-on b sync
-on a "done" "$(id_of a 'More edits')"
-on b "done" "$(id_of b 'More edits')"
-on b rm "$(id_of b 'More edits')"
-on a sync; on b sync; on a sync
-on a search "More edits";          expect_text "No matching" "higher version wins"
-expect_equal "$(state a)" "$(state b)" "a and b are equal"
-
-# A third device joins later and gets everything.
-on c sync "$SHARED"
-expect_equal "$(state a)" "$(state c)" "c catches up"
-
-# A bad snapshot gives an error and leaves the tasks alone.
-BEFORE=$(state a)
-echo "this is not a database, just a longer line of text" > "$SHARED/bad.db"
-on a sync;                         expect_code 1 "broken snapshot"
-expect_equal "$(state a)" "$BEFORE" "tasks unchanged after a broken snapshot"
-rm "$SHARED/bad.db"
-
-sqlite3 "$SHARED/bad.db" "
-    CREATE TABLE tasks (uid, day, status, priority, description, version, device);
-    INSERT INTO tasks VALUES ('u1', '2026-03-10', 'open', 'med', 'fine', 1, 'z');
-    INSERT INTO tasks VALUES ('u2', '2026-03-10', 'open', 'wrong', 'bad', 1, 'z');
+# ---- a database from version 1.0.0 is converted
+new_db old
+mkdir -p "$TMP/old"
+sqlite3 "$TODO_TODAY_DB" "
+    CREATE TABLE tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,
+        day TEXT NOT NULL, status TEXT NOT NULL, priority TEXT NOT NULL,
+        description TEXT NOT NULL, version INTEGER NOT NULL,
+        device TEXT NOT NULL);
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO meta VALUES ('device', 'abc');
+    INSERT INTO tasks VALUES (1, 'u1', '2026-03-09', 'done', 'low', 'Old done', 2, 'abc');
+    INSERT INTO tasks VALUES (2, 'u2', '2026-03-10', 'open', 'high', 'Still open', 1, 'abc');
+    INSERT INTO tasks VALUES (3, 'u3', '2026-03-10', 'deleted', 'med', '', 2, 'abc');
     PRAGMA user_version = 1;"
-on a sync;                         expect_code 1 "snapshot with an invalid row"
-expect_equal "$(state a)" "$BEFORE" "a failed merge is rolled back"
-rm "$SHARED/bad.db"
+run list
+expect_code 0 "old database opens"
+expect_text "Still open" "open task is kept"
+run history;                       expect_text "Old done" "done task is kept"
+run add "New"
+expect_equal "$(sqlite3 "$TODO_TODAY_DB" "SELECT id FROM tasks WHERE description = 'New';")" 4 \
+    "IDs of removed tasks are not used again"
+expect_equal "$(sqlite3 "$TODO_TODAY_DB" "SELECT count(*) FROM tasks;")" 3 \
+    "removed task is gone"
+expect_equal "$(sqlite3 "$TODO_TODAY_DB" "PRAGMA user_version;")" 2 "format is updated"
+run list;                          expect_code 0 "converted database opens again"
 
 # ---- result
 printf '%d passed, %d failed\n' "$PASSED" "$FAILED"
