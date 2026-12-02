@@ -1,7 +1,4 @@
 #!/bin/bash
-# todo-today: a daily task manager in Bash with SQLite.
-# Must keep working with Bash 3.2, the version that ships with macOS.
-# Installed as todo-today. tdd is a shortcut for the same program.
 
 set -u
 
@@ -92,7 +89,6 @@ set_colors() {
     fi
 }
 
-# Sets COLOR instead of printing it, which avoids a subshell for every row.
 set_priority_color() {
     case $1 in
         high) COLOR=$RED ;;
@@ -108,7 +104,6 @@ run_sql() {
         -separator "$TAB" "$DB" "$1"
 }
 
-# Turns any text into an SQL string literal.
 sql_quote() {
     local q="'"
     printf "'%s'" "${1//$q/$q$q}"
@@ -122,8 +117,6 @@ init_db() {
     case $found in
         "$SCHEMA_VERSION") return ;;
         0)  steps="CREATE TABLE IF NOT EXISTS tasks ($TASK_COLUMNS);" ;;
-        # Version 1.0.0 had extra columns for syncing between devices.
-        # Removed tasks were kept as markers, so they are left out here.
         1)  steps="
                 ALTER TABLE tasks RENAME TO old_tasks;
                 CREATE TABLE tasks ($TASK_COLUMNS);
@@ -143,13 +136,11 @@ init_db() {
              COMMIT;" || die "cannot set up database $DB"
 }
 
-# select_tasks CONDITION ORDER: prints matching tasks, one per line.
 select_tasks() {
     run_sql "SELECT id, day, status, priority, description FROM tasks
              WHERE $1 ORDER BY $2;"
 }
 
-# Explains why done or rm did not change a row.
 explain_refusal() {
     local row day status
     row=$(run_sql "SELECT day, status FROM tasks WHERE id = $1;") ||
@@ -185,7 +176,6 @@ cmd_add() {
     [ ${#texts[@]} -gt 0 ] || usage_error "add needs at least one description"
 
     for text in "${texts[@]}"; do
-        # Trim spaces and tabs at both ends.
         text=${text#"${text%%[! $TAB]*}"}
         text=${text%"${text##*[! $TAB]}"}
         [ -n "$text" ] || usage_error "a description cannot be empty"
@@ -249,7 +239,6 @@ cmd_rm() {
     echo "Task $1 removed."
 }
 
-# Prints rows of any day. Used by history and search.
 print_dated() {
     local id day status priority text mark
     while IFS=$TAB read -r id day status priority text; do
@@ -294,23 +283,6 @@ cmd_search() {
 }
 
 # --------------------------------------------------------- interactive view
-#
-# The feedback on the proposal suggested curses/ncurses or another TUI library
-# for an attractive, usable interface. ncurses is a C library, and Bash cannot
-# call C functions. ncurses also installs the tput command, which looks up the
-# right escape codes for the current terminal in its terminfo database. This
-# view uses tput, so it gets the terminal handling of ncurses without a new
-# dependency. Tools like dialog or gum would have to be installed separately,
-# and the proposal allows only sqlite3 and standard Unix tools.
-#
-# A curses program gets these from the library. Here the code does them:
-# - ui_start and ui_stop switch to a separate screen and back, so the shell
-#   looks the same after quitting, even after Ctrl-C.
-# - ui_draw builds the whole screen in one string and prints it at once, so it
-#   does not flicker. It reads the window size every time.
-# - cmd_ui reads single keys, including arrow keys, without waiting for Enter.
-# - ui_run calls the normal commands, so the view follows the same rules and
-#   an error is shown as a message instead of closing the view.
 
 ui_start() {
     UI_STTY=$(stty -g) || die "cannot read the terminal settings"
@@ -364,7 +336,6 @@ ui_load() {
     done <<< "$rows"
 }
 
-# Builds the whole screen in one string and prints it once to avoid flicker.
 ui_draw() {
     local rows cols body i line mark prefix frame title keys eol
     rows=$(tput lines) cols=$(tput cols)
@@ -372,7 +343,6 @@ ui_draw() {
     body=$((rows - 5))
     [ $body -ge 1 ] || body=1
 
-    # Keep the selection on an existing row and inside the visible part.
     [ $SELECTED -lt $COUNT ] || SELECTED=$((COUNT - 1))
     [ $SELECTED -ge 0 ] || SELECTED=0
     [ $SELECTED -ge $TOP ] || TOP=$SELECTED
@@ -420,7 +390,6 @@ ui_draw() {
     printf '%s%s%s%s' "$frame" "$PLAIN" "$CLEAR_LINE" "$CLEAR_DOWN"
 }
 
-# ui_ask PROMPT: reads a line at the bottom of the screen into REPLY.
 ui_ask() {
     tput cup $(($(tput lines) - 1)) 0
     printf '%s%s%s' "$CLEAR_LINE" "$WRAP_ON" "$SHOW_CURSOR"
@@ -430,7 +399,6 @@ ui_ask() {
     printf '%s%s' "$HIDE_CURSOR" "$WRAP_OFF"
 }
 
-# ui_key PROMPT: shows PROMPT as the message and reads one key into KEY.
 ui_key() {
     MESSAGE=$1
     ui_draw
@@ -438,9 +406,6 @@ ui_key() {
     MESSAGE=''
 }
 
-# Runs a normal command and shows its last line of output as the message.
-# It runs in a subshell, so an error in it cannot close the interface.
-# The date is read again because midnight may have passed since ui_load.
 ui_run() {
     MESSAGE=$({ set_day; "$@"; } 2>&1)
     MESSAGE=${MESSAGE##*$'\n'}
@@ -478,7 +443,6 @@ cmd_ui() {
         ui_draw
         IFS= read -rsn1 KEY || break
         MESSAGE=''
-        # Arrow keys arrive as three characters: Escape, [ or O, and a letter.
         if [ "$KEY" = $'\e' ]; then
             rest=''
             IFS= read -rsn2 -t 1 rest

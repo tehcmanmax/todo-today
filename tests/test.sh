@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests for todo-today. Run with: /bin/bash tests/test.sh
-# Everything happens in a temporary folder, so real tasks are never touched.
+# Everything happens in a temporary folder, so real tasks are never touched
 
 set -u
 
@@ -15,7 +15,7 @@ CODE=0
 TAB=$'\t'
 export TODAY=2026-03-10
 
-# run ARGS...: runs the script, stores output in OUT and exit code in CODE.
+# run ARGS...: runs the script, stores output in OUT and exit code in CODE
 run() {
     OUT=$(/bin/bash "$SCRIPT" "$@" 2>&1 </dev/null)
     CODE=$?

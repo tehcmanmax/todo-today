@@ -82,9 +82,8 @@ Run `tdd` without a command to open it.
 
 The view is drawn with `tput`, which belongs to ncurses and looks up the
 right escape codes for each terminal. ncurses itself is a C library that
-Bash cannot call, and other TUI tools would be an extra dependency. The
-comment above the interactive view in `todo-today.sh` explains this in more
-detail. After the window is resized, the next key press redraws the screen.
+Bash cannot call, and other TUI tools would be an extra dependency. After
+the window is resized, the next key press redraws the screen.
 
 ## Storage
 
