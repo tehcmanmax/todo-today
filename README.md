@@ -12,6 +12,9 @@ sync tasks between devices with rsync.
 - `rsync`, only for syncing, and `ssh` if you sync with a server
 - `tput` and `stty`, which are standard Unix tools
 
+## Install
+```brew install tehcmanmax/tap/todo-today```
+
 ## Run
 
 ```sh
