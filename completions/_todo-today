@@ -15,7 +15,7 @@ commands=(
 if (( CURRENT == 2 )); then
     _describe 'command' commands
 elif [[ ${words[CURRENT-1]} == -p ]]; then
-    compadd high med low
+    compadd h m l
 elif [[ ${words[2]} == (add|list) ]]; then
     compadd -- -p
 fi

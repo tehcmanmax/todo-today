@@ -38,8 +38,8 @@ tdd is a shortcut for todo-today.
 
 Usage:
   $PROG                         open the interactive view
-  $PROG add TEXT... [-p high|med|low]
-  $PROG list [-p high|med|low]
+  $PROG add TEXT... [-p h|m|l]
+  $PROG list [-p h|m|l]
   $PROG done ID
   $PROG rm ID
   $PROG history [YYYY-MM-DD]
@@ -47,6 +47,7 @@ Usage:
   $PROG ui                      open the interactive view
   $PROG help
 
+Priorities: h = high, m = med (the default), l = low.
 Use -- before a description that starts with a dash.
 
 Environment:
@@ -61,10 +62,12 @@ is_date() {
     [[ $1 =~ $re ]]
 }
 
-check_priority() {
+parse_priority() {
     case $1 in
-        high|med|low) ;;
-        *) usage_error "invalid priority '$1' (use high, med or low)" ;;
+        h|high) PRIORITY=high ;;
+        m|med)  PRIORITY=med ;;
+        l|low)  PRIORITY=low ;;
+        *) usage_error "invalid priority '$1' (use h, m or l)" ;;
     esac
 }
 
@@ -155,7 +158,7 @@ explain_refusal() {
 # --------------------------------------------------------------- commands
 
 cmd_add() {
-    local priority=med options=1 text values='' sep=''
+    local priority=m options=1 text values='' sep=''
     local texts
     texts=()
     while [ $# -gt 0 ]; do
@@ -171,7 +174,7 @@ cmd_add() {
         texts[${#texts[@]}]=$1
         shift
     done
-    check_priority "$priority"
+    parse_priority "$priority"
     [ ${#texts[@]} -gt 0 ] || usage_error "add needs at least one description"
 
     for text in "${texts[@]}"; do
@@ -182,7 +185,7 @@ cmd_add() {
             *[[:cntrl:]]*)
                 usage_error "a description must be one line without control characters" ;;
         esac
-        values="$values$sep('$DAY', '$priority', $(sql_quote "$text"))"
+        values="$values$sep('$DAY', '$PRIORITY', $(sql_quote "$text"))"
         sep=', '
     done
     run_sql "INSERT INTO tasks (day, priority, description)
@@ -200,8 +203,8 @@ cmd_list() {
                 priority=$2; shift 2 ;;
             *) usage_error "unexpected argument '$1'" ;;
         esac
-        check_priority "$priority"
-        where="day = '$DAY' AND status = 'open' AND priority = '$priority'"
+        parse_priority "$priority"
+        where="day = '$DAY' AND status = 'open' AND priority = '$PRIORITY'"
     done
     rows=$(select_tasks "$where" "$BY_PRIORITY, id") ||
         die "cannot read the database"
@@ -416,9 +419,8 @@ ui_add() {
     [ -n "$text" ] || return
     ui_key "Priority: h = high, l = low, any other key = med"
     case $KEY in
-        h) priority=high ;;
-        l) priority=low ;;
-        *) priority=med ;;
+        h|l) priority=$KEY ;;
+        *)   priority=m ;;
     esac
     ui_run cmd_add -p "$priority" -- "$text"
 }

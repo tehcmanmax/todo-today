@@ -23,7 +23,7 @@ This installs `todo-today` and the shortcut `tdd`.
 To run it without installing:
 
 ```sh
-./todo-today.sh add "Buy milk" "Call dentist" -p high
+./todo-today.sh add "Buy milk" "Call dentist" -p h
 ./todo-today.sh list
 ./todo-today.sh            # interactive view
 ```
@@ -33,16 +33,17 @@ To run it without installing:
 | Command | What it does |
 |---|---|
 | `tdd` or `tdd ui` | open the interactive view |
-| `tdd add TEXT... [-p high\|med\|low]` | add one or more tasks for today |
-| `tdd list [-p high\|med\|low]` | show today's open tasks |
+| `tdd add TEXT... [-p h\|m\|l]` | add one or more tasks for today |
+| `tdd list [-p h\|m\|l]` | show today's open tasks |
 | `tdd done ID` | mark one of today's tasks as done |
 | `tdd rm ID` | delete one of today's tasks |
 | `tdd history [YYYY-MM-DD]` | show earlier days, or one given day |
 | `tdd search TEXT` | search all days |
 | `tdd help` | show the usage text |
 
-`-p` sets the priority. Without it, `add` uses `med` and `list` shows all
-priorities.
+`-p` sets the priority: `h` for high, `m` for med and `l` for low. Without
+it, `add` uses `m` and `list` shows all priorities. The full words `high`,
+`med` and `low` also work.
 
 Errors go to stderr. The exit code is 1 if something failed and 2 if the
 command was used incorrectly.
