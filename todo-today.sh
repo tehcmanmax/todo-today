@@ -38,8 +38,8 @@ tdd is a shortcut for todo-today.
 
 Usage:
   $PROG                         open the interactive view
-  $PROG add TEXT... [--priority high|med|low]
-  $PROG list [--priority high|med|low]
+  $PROG add TEXT... [-p high|med|low]
+  $PROG list [-p high|med|low]
   $PROG done ID
   $PROG rm ID
   $PROG history [YYYY-MM-DD]
@@ -162,10 +162,9 @@ cmd_add() {
         if [ $options -eq 1 ]; then
             case $1 in
                 --) options=0; shift; continue ;;
-                --priority)
-                    [ $# -ge 2 ] || usage_error "--priority needs a value"
+                -p)
+                    [ $# -ge 2 ] || usage_error "-p needs a value"
                     priority=$2; shift 2; continue ;;
-                --priority=*) priority=${1#*=}; shift; continue ;;
                 -*) usage_error "unknown option '$1'" ;;
             esac
         fi
@@ -196,10 +195,9 @@ cmd_list() {
     local rows id day status priority text
     while [ $# -gt 0 ]; do
         case $1 in
-            --priority)
-                [ $# -ge 2 ] || usage_error "--priority needs a value"
+            -p)
+                [ $# -ge 2 ] || usage_error "-p needs a value"
                 priority=$2; shift 2 ;;
-            --priority=*) priority=${1#*=}; shift ;;
             *) usage_error "unexpected argument '$1'" ;;
         esac
         check_priority "$priority"
@@ -422,7 +420,7 @@ ui_add() {
         l) priority=low ;;
         *) priority=med ;;
     esac
-    ui_run cmd_add --priority "$priority" -- "$text"
+    ui_run cmd_add -p "$priority" -- "$text"
 }
 
 ui_remove() {

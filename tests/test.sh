@@ -59,14 +59,14 @@ new_db "folder with spaces"
 run list;                          expect_code 0 "list works on a new database"
 expect_text "No open tasks" "empty list says so"
 run add "Buy milk" "Call dentist"; expect_code 0 "add two tasks"
-run add "Pay rent" --priority high; expect_code 0 "add with priority"
-run add --priority=low "Read";     expect_code 0 "add with --priority="
+run add "Pay rent" -p high;       expect_code 0 "add with priority"
+run add -p low "Read";            expect_code 0 "add with -p first"
 run list
 expect_text "Buy milk" "list shows the first task"
 expect_text "Call dentist" "list shows the second task"
 expect_equal "$(printf '%s\n' "$OUT" | head -1 | awk '{print $1}')" 3 \
     "high priority comes first"
-run list --priority high
+run list -p high
 expect_text "Pay rent" "filter keeps high"
 expect_no_text "Buy milk" "filter hides med"
 
@@ -78,10 +78,11 @@ run add $'one\ntwo';               expect_code 2 "add with a newline"
 run add $'red \e[31m';             expect_code 2 "add with an escape character"
 run add "good" "";                 expect_code 2 "one bad description"
 run list;                          expect_no_text "good" "add is all or nothing"
-run add x --priority urgent;       expect_code 2 "invalid priority"
-run add x --priority;              expect_code 2 "missing priority"
+run add x -p urgent;              expect_code 2 "invalid priority"
+run add x -p;                     expect_code 2 "missing priority"
+run add x --priority high;        expect_code 2 "long option is not accepted"
 run add --unknown x;               expect_code 2 "unknown option"
-run list --priority urgent;        expect_code 2 "invalid list filter"
+run list -p urgent;               expect_code 2 "invalid list filter"
 for id in abc 0 -1 "1 OR 1=1" "" 99999999999999999999; do
     run "done" "$id";              expect_code 2 "done rejects ID '$id'"
     run rm "$id";                  expect_code 2 "rm rejects ID '$id'"

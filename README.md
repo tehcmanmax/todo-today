@@ -6,8 +6,6 @@ script that stores tasks in SQLite and has an interactive terminal view.
 
 `tdd` is a shortcut for `todo-today`. Both names run the same program.
 
-![The interactive view](docs/screenshots/ui-today.png)
-
 ## Install
 
 ```sh
@@ -25,7 +23,7 @@ This installs `todo-today` and the shortcut `tdd`.
 To run it without installing:
 
 ```sh
-./todo-today.sh add "Buy milk" "Call dentist" --priority high
+./todo-today.sh add "Buy milk" "Call dentist" -p high
 ./todo-today.sh list
 ./todo-today.sh            # interactive view
 ```
@@ -35,41 +33,23 @@ To run it without installing:
 | Command | What it does |
 |---|---|
 | `tdd` or `tdd ui` | open the interactive view |
-| `tdd add TEXT... [--priority high\|med\|low]` | add one or more tasks for today |
-| `tdd list [--priority X]` | show today's open tasks |
+| `tdd add TEXT... [-p high\|med\|low]` | add one or more tasks for today |
+| `tdd list [-p high\|med\|low]` | show today's open tasks |
 | `tdd done ID` | mark one of today's tasks as done |
 | `tdd rm ID` | delete one of today's tasks |
 | `tdd history [YYYY-MM-DD]` | show earlier days, or one given day |
 | `tdd search TEXT` | search all days |
 | `tdd help` | show the usage text |
 
+`-p` sets the priority. Without it, `add` uses `med` and `list` shows all
+priorities.
+
 Errors go to stderr. The exit code is 1 if something failed and 2 if the
 command was used incorrectly.
 
-## How it works
-
-The screenshots show the real program. The numbers point to the notes below
-each image.
-
-### Command line
-
-![Adding and listing tasks](docs/screenshots/cli-add-list.png)
-
-![Finishing tasks, errors and history](docs/screenshots/cli-done-history.png)
-
-### Interactive view
+## Interactive view
 
 Run `tdd` without a command to open it.
-
-![The interactive view](docs/screenshots/ui-today.png)
-
-![Adding a task](docs/screenshots/ui-add.png)
-
-![Choosing a priority](docs/screenshots/ui-priority.png)
-
-![Removing a task](docs/screenshots/ui-remove.png)
-
-![The history](docs/screenshots/ui-history.png)
 
 | Key | Action |
 |---|---|
@@ -115,4 +95,3 @@ The tests use temporary databases, so they never touch your real tasks.
 | `todo-today.sh` | the program |
 | `tests/test.sh` | the tests |
 | `completions/_todo-today` | zsh completion |
-| `docs/screenshots/` | the screenshots in this README |

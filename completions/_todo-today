@@ -14,8 +14,8 @@ commands=(
 
 if (( CURRENT == 2 )); then
     _describe 'command' commands
-elif [[ ${words[CURRENT-1]} == --priority ]]; then
+elif [[ ${words[CURRENT-1]} == -p ]]; then
     compadd high med low
 elif [[ ${words[2]} == (add|list) ]]; then
-    compadd -- --priority
+    compadd -- -p
 fi
