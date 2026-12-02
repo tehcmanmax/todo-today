@@ -85,8 +85,7 @@ The tests use temporary databases, so they never touch your real tasks.
 
 ## Known limits
 
-- Dates are checked with a regex, so `2026-02-31` is accepted but has no tasks.
-- Search ignores upper and lower case only for the letters A to Z.
+- Search ignores upper and lower case 
 - Wide characters such as emoji can be cut off at the edge of the screen.
 
 ## Files
